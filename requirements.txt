@@ -1,6 +1,10 @@
 Django==5.2.19
 python-dotenv==1.2.4
 
+# Library-side dependencies (bluestaq/*)
+pytz==2026.6
+python-dateutil==4.0.0
+
 # Dev
 pytest==8.3.0
 pytest-django==4.9.0

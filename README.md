@@ -1,7 +1,7 @@
 # teams-notes
 
 Backend for a note-taking service shared among several small teams.
-Placeholder stage: the server runs and answers one endpoint.
+So far: users and teams, each behind a CRUD service and a REST endpoint.
 
 ### Setup
 
@@ -11,10 +11,12 @@ Python 3.11, no variables required locally.
 	python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
 	pip install -r requirements.txt
 	cp .env.example .env
+	python manage.py migrate
 	python manage.py runserver
 
-Persistence is one sqlite file, `db.sqlite3`, beside `manage.py`. There are
-no models yet, so there is nothing to migrate. Tests are `python -m pytest`.
+Persistence is one sqlite file, `db.sqlite3`, beside `manage.py`; `migrate`
+creates its three tables. Tests are `python -m pytest` and run against
+their own in-memory database.
 
 ### Coding tools
 
@@ -23,13 +25,69 @@ setting scope and reviewing each one.
 
 ### Endpoints
 
-	GET /api/hello/   ->   {"message": "hello world"}
+	GET    /api/hello/        ->  {"message": "hello world"}
 
-Try it with `curl http://127.0.0.1:8000/api/hello/`.
+	POST   /api/users/        {"name", "email"}                        ->  201
+	GET    /api/users/<id>/                                            ->  200
+	PUT    /api/users/<id>/   {"name", "email"}                        ->  200
+	DELETE /api/users/<id>/                                            ->  204
+
+	POST   /api/teams/        {"name", "point_of_contact", "members"}  ->  201
+	GET    /api/teams/<id>/                                            ->  200
+	PUT    /api/teams/<id>/   {"name", "point_of_contact", "members"}  ->  200
+	DELETE /api/teams/<id>/                                            ->  204
+
+A user and a team come back as
+
+	{"id": 1, "name": "Ada Lovelace", "email": "ada@example.com", "creation_time": "2026-12-02T22:41:00Z"}
+	{"id": 1, "name": "Platform", "point_of_contact": 1, "members": [1, 3, 4]}
+
+where `point_of_contact` and `members` are user ids.
+
+* Fetches are by primary id only.
+
+* PUT is a complete update: every writable field is sent, and `members` is
+  the whole list. A team of [1, 2, 3] put as [1, 3, 4] loses user 2 and
+  gains user 4. `members` may be left out on POST.
+
+* `id` and `creation_time` are set by the server and refused in a body, as
+  is any unknown field.
+
+* Email is unique and stored lowercased. Team name is unique ignoring case
+  and keeps the casing it was given.
+
+* `point_of_contact` and every id in `members` must be existing users. The
+  point of contact need not be a member.
+
+* A user cannot be deleted while a team names them as point of contact or
+  member. Deleting a team removes its memberships and leaves the users.
+
+* Times are UTC, to the minute.
+
+* Text is UTF-8 in and out. A request body is decoded as UTF-8 the moment
+  it is read, and one that is not valid UTF-8 is a 400. Responses are
+  `application/json; charset=utf-8`, with text beyond ASCII written as
+  itself. The sqlite file stores UTF-8.
+
+Errors are `{"error", "message"}`, with `fields` or `references` where they
+apply: 400 `invalid` for a body that breaks a rule (including a user id
+that does not exist), 404 `not_found` for the id in the URL, 409 `conflict`
+for a duplicate email or team name and for a refused delete.
+
+Try it with
+
+	curl -X POST http://127.0.0.1:8000/api/users/ -H "Content-Type: application/json" -d '{"name": "Ada Lovelace", "email": "ada@example.com"}'
 
 ### Layout
 
-`web/` is the django project and its one app: settings, urls, and the views
-(controllers). `bluestaq/` is the pure-python library the views call into;
-it imports nothing from django or `web`, and is empty for now. `tests/` is
-pytest with pytest-django.
+`web/` is the django project and its one app: settings, urls, the views
+(controllers), the models, and `stores.py`, the only code that touches the
+ORM. `bluestaq/` is the pure-python library the views call into; it imports
+nothing from django or `web`. `bluestaq/service/` holds the domain objects
+and the CRUD services that check every rule; `bluestaq/data/utc_time.py`
+is the time class. `tests/` is pytest with pytest-django.
+
+Controller -> service -> store. Each service owns one store, handed to it
+by the views, and a store only translates objects to rows and stores them.
+A service that needs another object's data asks that object's service,
+never its store: UserService -> TeamService -> TeamStore.

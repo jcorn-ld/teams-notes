@@ -27,7 +27,7 @@ ROOT_URLCONF = "web.urls"
 
 WSGI_APPLICATION = "web.wsgi.application"
 
-# Persistence tier: one SQLite file beside manage.py. No models yet, so there is nothing to migrate.
+# Persistence tier: one SQLite file beside manage.py, created by `manage.py migrate` (see web/models.py).
 DATABASES = {"default": {"ENGINE": "django.db.backends.sqlite3", "NAME": BASE_DIR / "db.sqlite3"}}
 
 LANGUAGE_CODE = "en-us"

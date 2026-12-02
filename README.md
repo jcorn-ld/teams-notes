@@ -1,7 +1,8 @@
 # teams-notes
 
 Backend for a note-taking service shared among several small teams.
-So far: users and teams, each behind a CRUD service and a REST endpoint.
+So far: users, teams and notes, each behind a CRUD service and a REST
+endpoint.
 
 ### Setup
 
@@ -15,8 +16,8 @@ Python 3.11, no variables required locally.
 	python manage.py runserver
 
 Persistence is one sqlite file, `db.sqlite3`, beside `manage.py`; `migrate`
-creates its three tables. Tests are `python -m pytest` and run against
-their own in-memory database.
+creates its tables. Tests are `python -m pytest` and run against their own
+in-memory database.
 
 ### Coding tools
 
@@ -37,12 +38,19 @@ setting scope and reviewing each one.
 	PUT    /api/teams/<id>/   {"name", "point_of_contact", "members"}  ->  200
 	DELETE /api/teams/<id>/                                            ->  204
 
-A user and a team come back as
+	POST   /api/notes/        {"team", "title", "contents", "last_modify_user"}  ->  201
+	GET    /api/notes/<id>/                                                      ->  200
+	PUT    /api/notes/<id>/   {"team", "title", "contents", "last_modify_user"}  ->  200
+	DELETE /api/notes/<id>/                                                      ->  204
+
+A user, a team and a note come back as
 
 	{"id": 1, "name": "Ada Lovelace", "email": "ada@example.com", "creation_time": "2026-12-02T22:41:00Z"}
 	{"id": 1, "name": "Platform", "point_of_contact": 1, "members": [1, 3, 4]}
+	{"id": 1, "team": 1, "title": "Standup notes", "contents": "# Standup", "last_modify_user": 1, "modify_time": "2026-12-02T22:41:00Z"}
 
-where `point_of_contact` and `members` are user ids.
+where `point_of_contact`, `members` and `last_modify_user` are user ids and
+`team` is a team id.
 
 * Fetches are by primary id only.
 
@@ -50,8 +58,8 @@ where `point_of_contact` and `members` are user ids.
   the whole list. A team of [1, 2, 3] put as [1, 3, 4] loses user 2 and
   gains user 4. `members` may be left out on POST.
 
-* `id` and `creation_time` are set by the server and refused in a body, as
-  is any unknown field.
+* `id`, `creation_time` and `modify_time` are set by the server and refused
+  in a body, as is any unknown field.
 
 * Email is unique and stored lowercased. Team name is unique ignoring case
   and keeps the casing it was given.
@@ -62,6 +70,19 @@ where `point_of_contact` and `members` are user ids.
 * A user cannot be deleted while a team names them as point of contact or
   member. Deleting a team removes its memberships and leaves the users.
 
+* A note's `contents` is markdown, stored and returned exactly as sent;
+  rendering it is the client's job. `title` is trimmed.
+
+* A note always has a `team`, which must be an existing team. A team cannot
+  be deleted while it has notes.
+
+* `last_modify_user` is sent on POST and PUT as the user making the change
+  and must be an existing user; it need not be on the note's team. It comes
+  back null once that user has been deleted.
+
+* `modify_time` is set when a note is created and moves to now on every
+  PUT. Deleting the last modify user does not move it.
+
 * Times are UTC, to the minute.
 
 * Text is UTF-8 in and out. A request body is decoded as UTF-8 the moment
@@ -70,9 +91,9 @@ where `point_of_contact` and `members` are user ids.
   itself. The sqlite file stores UTF-8.
 
 Errors are `{"error", "message"}`, with `fields` or `references` where they
-apply: 400 `invalid` for a body that breaks a rule (including a user id
-that does not exist), 404 `not_found` for the id in the URL, 409 `conflict`
-for a duplicate email or team name and for a refused delete.
+apply: 400 `invalid` for a body that breaks a rule (including a user or
+team id that does not exist), 404 `not_found` for the id in the URL, 409
+`conflict` for a duplicate email or team name and for a refused delete.
 
 Try it with
 

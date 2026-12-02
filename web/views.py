@@ -12,9 +12,10 @@ from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_http_methods
 
 from bluestaq.service.errors import ConflictError, NotFoundError, ServiceError, ValidationError
+from bluestaq.service.notes import NoteService
 from bluestaq.service.teams import TeamService
 from bluestaq.service.users import UserService
-from web.stores import TeamStore, UserStore
+from web.stores import NoteStore, TeamStore, UserStore
 
 
 class CONFIG:
@@ -28,11 +29,15 @@ class CONFIG:
 	}
 
 
-# Each service owns one store. The two need each other (a team names users; a user on a team cannot be
-# deleted), and they ask through each other's service, never the other's store.
+# Each service owns one store. They need each other (a team names users, a note names a team and a user, and
+# deleting a user or a team depends on what still names it), and they ask through each other's service, never
+# another service's store.
 user_service = UserService(UserStore())
 team_service = TeamService(TeamStore(), user_service)
+note_service = NoteService(NoteStore(), user_service, team_service)
 user_service.team_service = team_service
+user_service.note_service = note_service
+team_service.note_service = note_service
 
 
 def json_api(view):
@@ -94,6 +99,17 @@ def team_json(team):
 	}
 
 
+def note_json(note):
+	return {
+		"id": note.id,
+		"team": note.team,
+		"title": note.title,
+		"contents": note.contents,
+		"last_modify_user": note.last_modify_user,
+		"modify_time": note.modify_time.strftime(CONFIG.TIME_FORMAT),
+	}
+
+
 def hello(request):
 	"""Placeholder endpoint: proves the server is up and routing."""
 	return json_response({"message": "hello world"})
@@ -143,4 +159,29 @@ def team(request, team_id):
 	if request.method == "PUT":
 		return json_response(team_json(team_service.update(team_id, read_body(request))))
 	team_service.delete(team_id)
+	return HttpResponse(status=204)
+
+
+@csrf_exempt
+@require_http_methods(["POST"])
+@json_api
+def notes(request):
+	"""POST {"team", "title", "contents", "last_modify_user"} creates a note; `last_modify_user` is the user creating it."""
+	note = note_service.create(read_body(request))
+	return json_response(note_json(note), 201)
+
+
+@csrf_exempt
+@require_http_methods(["GET", "PUT", "DELETE"])
+@json_api
+def note(request, note_id):
+	"""
+	GET fetches by primary id, DELETE removes the note. PUT replaces {"team", "title", "contents",
+	"last_modify_user"}, where `last_modify_user` is the user making the change, and moves the modify time to now.
+	"""
+	if request.method == "GET":
+		return json_response(note_json(note_service.get(note_id)))
+	if request.method == "PUT":
+		return json_response(note_json(note_service.update(note_id, read_body(request))))
+	note_service.delete(note_id)
 	return HttpResponse(status=204)

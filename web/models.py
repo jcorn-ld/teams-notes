@@ -5,6 +5,7 @@ Rules (formats, uniqueness of team names, what may be deleted) are checked in `b
 
 from django.db import models
 
+from bluestaq.service.notes import CONFIG as NOTES
 from bluestaq.service.teams import CONFIG as TEAMS
 from bluestaq.service.users import CONFIG as USERS
 
@@ -27,3 +28,11 @@ class TeamMember(models.Model):
 
 	class Meta:
 		constraints = [models.UniqueConstraint(fields=["team", "user"], name="team_member_unique")]
+
+
+class Note(models.Model):
+	team = models.ForeignKey(Team, on_delete=models.PROTECT)
+	title = models.CharField(max_length=NOTES.TITLE_MAX_LENGTH)
+	contents = models.TextField()
+	last_modify_user = models.ForeignKey(User, null=True, on_delete=models.PROTECT)
+	modify_time = models.DateTimeField()

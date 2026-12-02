@@ -25,12 +25,13 @@ class CONFIG:
 class UserService:
 	"""
 	CRUD for users. Every rule about a user is checked here; the user store only translates and stores, and
-	nothing but this service calls it. What this service needs to know about teams it asks TeamService.
+	nothing but this service calls it. What this service needs from teams and notes it asks their services.
 	The store is handed in so that this package never imports the persistence tier.
 	"""
 	def __init__(self, user_store):
 		self.user_store = user_store
-		self.team_service = None    # set once both services exist, since each needs the other
+		self.team_service = None    # these two are set once every service exists, since they need each other
+		self.note_service = None
 
 	def create(self, data:dict) -> User:
 		name, email = clean_user(data)
@@ -53,16 +54,20 @@ class UserService:
 		return self.user_store.update(user)
 
 	def delete(self, user_id:int):
-		"""Refused while any team still names the user as its point of contact or as a member."""
+		"""
+		Refused while any team still names the user as its point of contact or as a member.
+		Notes the user last modified are kept, and lose their last modify user.
+		"""
 		self.get(user_id)
 		references = self.team_service.teams_naming_user(user_id)
 		if any(references.values()):
 			raise ConflictError(f'user {user_id} is still on a team', references=references)
+		self.note_service.forget_user(user_id)
 		self.user_store.delete(user_id)
 		logging.debug(f'deleted user {user_id}')
 
 	def existing_ids(self, user_ids:[int]) -> set:
-		"""The subset of `user_ids` that are users. TeamService asks this before a team may name them."""
+		"""The subset of `user_ids` that are users. TeamService and NoteService ask this before naming a user."""
 		return self.user_store.existing_ids(user_ids)
 
 	def check_email_is_free(self, email:str, except_user_id:int | None = None):

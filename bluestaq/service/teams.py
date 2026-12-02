@@ -3,7 +3,7 @@ from collections import Counter
 from dataclasses import dataclass
 
 from bluestaq.service.errors import ConflictError, NotFoundError, ValidationError
-from bluestaq.service.fields import is_id, text_field, unexpected_fields
+from bluestaq.service.fields import id_field, is_id, text_field, unexpected_fields
 
 
 @dataclass
@@ -21,12 +21,13 @@ class CONFIG:
 class TeamService:
 	"""
 	CRUD for teams. Every rule about a team is checked here; the team store only translates and stores, and
-	nothing but this service calls it. What this service needs to know about users it asks UserService.
+	nothing but this service calls it. What this service needs to know about users and notes it asks their services.
 	The store is handed in so that this package never imports the persistence tier.
 	"""
 	def __init__(self, team_store, user_service):
 		self.team_store = team_store
 		self.user_service = user_service
+		self.note_service = None    # set once every service exists, since they need each other
 
 	def create(self, data:dict) -> Team:
 		"""`members` may be left out, which makes an empty team."""
@@ -55,10 +56,20 @@ class TeamService:
 		return self.team_store.update(team)
 
 	def delete(self, team_id:int):
-		"""Removes the team and its membership rows. The users themselves are untouched."""
+		"""
+		Removes the team and its membership rows; the users themselves are untouched.
+		Refused while the team still has notes, since a note must always have its team.
+		"""
 		self.get(team_id)
+		notes = self.note_service.ids_for_team(team_id)
+		if notes:
+			raise ConflictError(f'team {team_id} still has notes', references={'notes': notes})
 		self.team_store.delete(team_id)
 		logging.debug(f'deleted team {team_id}')
+
+	def exists(self, team_id:int) -> bool:
+		"""NoteService asks this before a note may name the team."""
+		return is_id(team_id) and self.team_store.get(team_id) is not None
 
 	def teams_naming_user(self, user_id:int) -> dict:
 		"""Ids of the teams that still name this user, by role. UserService asks this before it deletes a user."""
@@ -90,11 +101,7 @@ def clean_team(data:dict, members_required:bool) -> (str, int, [int]):
 	errors = {}
 	unexpected_fields(data, CONFIG.WRITABLE_FIELDS, CONFIG.READ_ONLY_FIELDS, errors)
 	name = text_field(data, 'name', CONFIG.NAME_MAX_LENGTH, errors)
-	point_of_contact = data.get('point_of_contact')
-	if 'point_of_contact' not in data:
-		errors['point_of_contact'] = 'required'
-	elif not is_id(point_of_contact):
-		errors['point_of_contact'] = 'must be a user id'
+	point_of_contact = id_field(data, 'point_of_contact', 'user', errors)
 	members = clean_members(data, members_required, errors)
 	if errors:
 		raise ValidationError('invalid team', errors)

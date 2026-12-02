@@ -1,7 +1,8 @@
 """
 The only code that touches the ORM: turns `bluestaq` domain objects into rows and back, and stores them.
 No business rules here: an object is stored as given, and a lookup matches exactly what it is handed.
-Each store is called only by its own service (UserStore by UserService, TeamStore by TeamService).
+Each store is called only by its own service (UserStore by UserService, TeamStore by TeamService,
+NoteStore by NoteService).
 """
 
 import datetime
@@ -11,6 +12,7 @@ from django.db.models import Value
 from django.db.models.functions import Lower
 
 from bluestaq.data.utc_time import UTCTime
+from bluestaq.service.notes import Note
 from bluestaq.service.teams import Team
 from bluestaq.service.users import User
 from web import models
@@ -91,6 +93,35 @@ class TeamStore:
 		return list(rows.values_list("team_id", flat=True))
 
 
+class NoteStore:
+	def insert(self, note):
+		row = models.Note.objects.create(
+			team_id=note.team, title=note.title, contents=note.contents,
+			last_modify_user_id=note.last_modify_user, modify_time=to_row_time(note.modify_time),
+		)
+		return note_from_row(row)
+
+	def get(self, note_id):
+		row = models.Note.objects.filter(pk=note_id).first()
+		return note_from_row(row) if row else None
+
+	def update(self, note):
+		models.Note.objects.filter(pk=note.id).update(
+			team_id=note.team, title=note.title, contents=note.contents,
+			last_modify_user_id=note.last_modify_user, modify_time=to_row_time(note.modify_time),
+		)
+		return self.get(note.id)
+
+	def delete(self, note_id):
+		models.Note.objects.filter(pk=note_id).delete()
+
+	def ids_for_team(self, team_id):
+		return list(models.Note.objects.filter(team_id=team_id).order_by("pk").values_list("pk", flat=True))
+
+	def clear_last_modify_user(self, user_id):
+		models.Note.objects.filter(last_modify_user_id=user_id).update(last_modify_user=None)
+
+
 def user_from_row(row):
 	return User(id=row.pk, name=row.name, email=row.email, creation_time=from_row_time(row.creation_time))
 
@@ -98,6 +129,13 @@ def user_from_row(row):
 def team_from_row(row):
 	members = models.TeamMember.objects.filter(team_id=row.pk).order_by("user_id").values_list("user_id", flat=True)
 	return Team(id=row.pk, name=row.name, point_of_contact=row.point_of_contact_id, members=list(members))
+
+
+def note_from_row(row):
+	return Note(
+		id=row.pk, team=row.team_id, title=row.title, contents=row.contents,
+		last_modify_user=row.last_modify_user_id, modify_time=from_row_time(row.modify_time),
+	)
 
 
 def to_row_time(value):

@@ -64,6 +64,71 @@ def test_team_crud_round_trip_with_a_complete_members_update(client):
 	assert client.get(f"/api/users/{b}/").status_code == 200
 
 
+def test_note_crud_round_trip(client):
+	author = make_user(client, "Bob Smith", "bob@example.com")["id"]
+	editor = make_user(client, "Alice Jones", "alice@example.com")["id"]
+	team = client.post("/api/teams/", {"name": "Platform", "point_of_contact": author}, content_type=JSON).json()["id"]
+	markdown = "# Standup\n\n- item one\n- item two  \n"
+
+	body = {"team": team, "title": "Standup notes", "contents": markdown, "last_modify_user": author}
+	response = client.post("/api/notes/", body, content_type=JSON)
+	assert response.status_code == 201
+	note = response.json()
+	assert set(note) == {"id", "team", "title", "contents", "last_modify_user", "modify_time"}
+	assert {key: note[key] for key in body} == body
+	assert re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:00Z", note["modify_time"])
+	path = f"/api/notes/{note['id']}/"
+
+	assert client.get(path).json() == note
+
+	body = {"team": team, "title": "Retro notes", "contents": "## Retro\n", "last_modify_user": editor}
+	response = client.put(path, body, content_type=JSON)
+	assert response.status_code == 200
+	assert {key: response.json()[key] for key in body} == body
+
+	response = client.delete(path)
+	assert response.status_code == 204 and response.content == b""
+	response = client.get(path)
+	assert response.status_code == 404
+	assert response.json() == {"error": "not_found", "message": f"note {note['id']} does not exist"}
+
+
+def test_a_note_naming_an_unknown_team_or_user_is_a_400(client):
+	body = {"team": 901, "title": "Standup notes", "contents": "# Standup\n", "last_modify_user": 902}
+	response = client.post("/api/notes/", body, content_type=JSON)
+	assert response.status_code == 400
+	assert response.json() == {
+		"error": "invalid",
+		"message": "invalid note",
+		"fields": {"team": "team 901 does not exist", "last_modify_user": "user 902 does not exist"},
+	}
+
+
+def test_deleting_a_team_that_has_notes_is_a_409_listing_them(client):
+	user = make_user(client, "Bob Smith", "bob@example.com")["id"]
+	team = client.post("/api/teams/", {"name": "Platform", "point_of_contact": user}, content_type=JSON).json()["id"]
+	body = {"team": team, "title": "Standup notes", "contents": "# Standup\n", "last_modify_user": user}
+	note = client.post("/api/notes/", body, content_type=JSON).json()["id"]
+
+	response = client.delete(f"/api/teams/{team}/")
+	assert response.status_code == 409
+	assert response.json() == {"error": "conflict", "message": f"team {team} still has notes", "references": {"notes": [note]}}
+
+	assert client.delete(f"/api/notes/{note}/").status_code == 204
+	assert client.delete(f"/api/teams/{team}/").status_code == 204
+
+
+def test_deleting_a_user_leaves_their_notes_with_a_null_last_modify_user(client):
+	lead = make_user(client, "Bob Smith", "bob@example.com")["id"]
+	editor = make_user(client, "Alice Jones", "alice@example.com")["id"]
+	team = client.post("/api/teams/", {"name": "Platform", "point_of_contact": lead}, content_type=JSON).json()["id"]
+	body = {"team": team, "title": "Standup notes", "contents": "# Standup\n", "last_modify_user": editor}
+	note = client.post("/api/notes/", body, content_type=JSON).json()
+
+	assert client.delete(f"/api/users/{editor}/").status_code == 204
+	assert client.get(f"/api/notes/{note['id']}/").json() == {**note, "last_modify_user": None}
+
+
 @pytest.mark.parametrize("body, message", [
 	("{not json", "request body is not valid JSON"),
 	("", "request body is not valid JSON"),
@@ -143,6 +208,7 @@ def test_deleting_a_user_still_on_a_team_is_a_409_listing_the_teams(client):
 @pytest.mark.parametrize("method, path", [
 	("get", "/api/users/"), ("put", "/api/users/"), ("delete", "/api/teams/"),
 	("post", "/api/users/1/"), ("patch", "/api/users/1/"), ("post", "/api/teams/1/"), ("patch", "/api/teams/1/"),
+	("get", "/api/notes/"), ("put", "/api/notes/"), ("post", "/api/notes/1/"), ("patch", "/api/notes/1/"),
 ])
 def test_other_methods_are_a_405(client, method, path):
 	assert getattr(client, method)(path).status_code == 405

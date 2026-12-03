@@ -1,4 +1,4 @@
-# Teams Notes: Design Whitepaper
+# Team Notes: Design
 
 This document describes the design of the Teams Notes backend: the
 objective it was built to meet, the considerations that shaped it, its

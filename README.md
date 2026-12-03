@@ -4,6 +4,49 @@ Backend for a note-taking service shared among several small teams.
 So far: users, teams and notes, each behind a CRUD service and a REST
 endpoint.
 
+### Design choices and future work
+
+The three design choices that took the most time, and why they were
+made:
+
+* **Service <-> Service -> Model.** Each service owns one domain object
+  and its store. A service that needs another object's data asks that
+  object's service and never its store. The project is small, and this
+  foundation is what lets it survive growth.
+
+* **Rules in code, not in the database.** Every rule is checked in a
+  service, and the database holds only plain columns and constraints.
+  Team names are unique ignoring case and keep their casing; the service
+  does a find-by-name and decides, with no hidden column and no index
+  on an expression. The complexity stays in one place instead of being
+  spread between the code and the database.
+
+* **Notes built for collaboration.** A note has no owner. The one
+  reference it must always hold is its team, and its last modify user
+  becomes empty when that user is deleted. A team has to survive
+  member turnover, such as a reorganization, and keep its notes.
+
+What would be added with more time:
+
+* **Authentication and permissions,** first. Users edit only the notes
+  they have access to, and the signed-in user replaces the
+  `last_modify_user` sent in the body.
+
+* **A note migration tool** to batch-move notes from one team to
+  another, or from one user to another.
+
+* **Version history** for notes: an audit trail of every modification.
+
+* **Query endpoints** for the notes of a team and the notes of a user.
+
+* **An AI reader** over the notes, for summaries, overlaps between
+  people's work, and narratives of notes over time.
+
+The full reasoning for both lists is in the design whitepaper,
+[design_info.md](design_info.md), under
+[Design considerations](design_info.md#design-considerations) and
+[Future work](design_info.md#future-work).
+
 ### Setup
 
 Python 3.11, no variables required locally.
